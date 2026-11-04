@@ -357,7 +357,7 @@
 <input type="file" id="importInput" accept="application/json">
 
 <script>
-const APP_VERSION = '2.1.0'; // bei jedem Update erhöhen
+const APP_VERSION = '2.2.0'; // bei jedem Update erhöhen
 /* ---------- Daten ---------- */
 const STORAGE_KEY = 'trainingsTrackerData_v1';
 const SESSION_KEY = 'trainingsTrackerSession_v2';
@@ -751,7 +751,7 @@ function renderToday(){
   const todayCount = allGeraete().filter(({g})=>doneToday(g)).length;
   return `
     <div class="topbar">
-      <div class="titleblock"><div class="eyebrow">${new Date().toLocaleDateString('de-DE',{weekday:'long', day:'numeric', month:'long'})}</div><h1>${greeting()}</h1></div>
+      <div class="titleblock"><div class="eyebrow">${new Date().toLocaleDateString('de-DE',{weekday:'long', day:'numeric', month:'long'})}</div><h1 data-a="refresh" style="cursor:pointer;">${greeting()}</h1></div>
     </div>
     <main>
       <div class="hero">
@@ -1613,6 +1613,12 @@ document.addEventListener('click', (e)=>{
   switch(a){
     case 'nav': haptic(8); if(el.dataset.v==='cats' && state.view.name==='cats') state.search=''; go(el.dataset.v); break;
     case 'menu': openMenuSheet(); break;
+    case 'refresh': {
+      haptic(15); toast('🔄 Aktualisiere …', true);
+      el.style.transition='transform .6s'; el.style.transform='scale(.96)';
+      setTimeout(()=>{ location.href = location.pathname + '?u=' + Date.now(); }, 450);
+      break;
+    }
     case 'back':
       if(state.view.name==='ger'){
         if(state.origin==='today' || state.origin==='awards' || state.origin==='cats') go(state.origin);
