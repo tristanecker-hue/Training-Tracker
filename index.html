@@ -173,6 +173,7 @@
   .tile.add::after{ display:none; }
   .tile.add .plus{ font-size:34px; line-height:1; }
   .tile .spark{ position:absolute; right:10px; top:12px; opacity:.9; z-index:1; }
+  .donechip{ position:absolute; right:10px; top:12px; z-index:2; background:#10140A; color:var(--volt); font-size:11px; font-weight:800; padding:4px 9px; border-radius:20px; }
   .tile .photo{ width:44px; height:44px; border-radius:14px; object-fit:cover; position:relative; z-index:1; border:2px solid rgba(255,255,255,.5); }
   .tile .val{ font-family:'Outfit',system-ui,-apple-system,sans-serif; font-size:26px; font-weight:700; position:relative; z-index:1; line-height:1; }
   .tile .val small{ font-size:13px; font-weight:600; opacity:.8; }
@@ -350,14 +351,13 @@
 <body>
 <div id="app"></div>
 <nav class="tabbar" id="tabbar"></nav>
-<div id="restPill"></div>
 <div id="toast"></div>
 <canvas id="confetti"></canvas>
 <div class="scrim" id="scrim"><div class="sheet" id="sheetBody"></div></div>
 <input type="file" id="importInput" accept="application/json">
 
 <script>
-const APP_VERSION = '2.0.0'; // bei jedem Update erhöhen
+const APP_VERSION = '2.1.0'; // bei jedem Update erhöhen
 /* ---------- Daten ---------- */
 const STORAGE_KEY = 'trainingsTrackerData_v1';
 const SESSION_KEY = 'trainingsTrackerSession_v2';
@@ -458,8 +458,6 @@ const state = {
   data: loadData(),
   view: { name:'today', catId:null, gerId:null },
   search: '',
-  session: loadSession(),
-  summary: null,
   origin: 'cat',
 };
 
@@ -528,7 +526,7 @@ function xpTotal(){
   let xp = 0;
   allGeraete().forEach(({g})=> g.entries.forEach(e=>{ xp += e.day ? 10 : 4; }));
   xp += prEvents()*15;
-  xp += state.data.sessions.length*25;
+  xp += activityDays().size*25;
   return xp;
 }
 const LV = 60;
@@ -706,9 +704,7 @@ function render(anim=true){
   else if(v==='cat') html = renderCategory();
   else if(v==='ger') html = renderGeraet();
   else if(v==='awards') html = renderAwards();
-  else if(v==='session') html = renderSession();
-  else if(v==='summary') html = renderSummary();
-  document.body.classList.toggle('in-session', v==='session' || v==='summary');
+  
   app.className = anim ? 'enter' : '';
   app.innerHTML = html;
   renderTabbar();
@@ -720,11 +716,9 @@ function render(anim=true){
 function renderTabbar(){
   const v = state.view.name;
   const tab = (id,label,ic,act)=>`<button class="tab${act?' act':''}" data-a="nav" data-v="${id}">${ic}<span>${label}</span></button>`;
-  const live = !!state.session;
   document.getElementById('tabbar').innerHTML = `<div class="in">
     ${tab('today','Heute',iconHome(), v==='today')}
     ${tab('cats','Geräte',iconGrid(), v==='cats'||v==='cat'||v==='ger')}
-    <button class="tab go${live?' live':''}" data-a="start" aria-label="Training">${iconPlay()}</button>
     ${tab('awards','Erfolge',iconTrophy(), v==='awards')}
     <button class="tab" data-a="menu">${iconMore()}<span>Mehr</span></button>
   </div>`;
@@ -754,6 +748,7 @@ function renderToday(){
   const met = si.thisCount >= si.goal;
   const st = stats();
   const recent = recentActivity(4);
+  const todayCount = allGeraete().filter(({g})=>doneToday(g)).length;
   return `
     <div class="topbar">
       <div class="titleblock"><div class="eyebrow">${new Date().toLocaleDateString('de-DE',{weekday:'long', day:'numeric', month:'long'})}</div><h1>${greeting()}</h1></div>
@@ -771,7 +766,7 @@ function renderToday(){
         <div class="week">${week}</div>
       </div>
 
-      <button class="cta" data-a="start">${state.session ? `▶ Training fortsetzen <small class="tabular" id="ctaClock">${fmtClock((Date.now()-state.session.start)/1000)}</small>` : '▶ Training starten'}</button>
+      <button class="cta" data-a="nav" data-v="cats">💪 Gerät absolvieren${todayCount?` <small>${todayCount} heute</small>`:''}</button>
 
       <div class="streakrow">
         <div class="chip-stat"><div class="big"><span class="flame">🔥</span><span data-count="${si.streak}">0</span></div><div class="lbl">${si.streak===1?'Woche':'Wochen'} in Folge</div></div>
@@ -893,7 +888,7 @@ function renderCategory(){
           const es = sortedEntries(g), l = es[es.length-1];
           return `<div class="tile${darkTile(cat.color)?' dark':''}" style="--grad:${gradOf(cat.color)}" data-a="ger" data-cat="${cat.id}" data-ger="${g.id}">
             ${g.photo ? `<img class="photo" src="${g.photo}" alt="">` : `<div class="em">${emojiOf(cat)}</div>`}
-            ${sparkSvg(es.map(e=>e.weight), 60, 24, darkTile(cat.color)?'#10131C':'#fff')}
+            ${doneToday(g) ? '<div class="donechip">✓ heute</div>' : sparkSvg(es.map(e=>e.weight), 60, 24, darkTile(cat.color)?'#10131C':'#fff')}
             <div>
               <h2 style="font-size:18px;">${escapeHtml(g.name)}</h2>
               ${l ? `<div class="val tabular" style="margin-top:6px;">${fmtKg(l.weight)}<small> kg</small></div><div class="tr">${gerTrend(g)}</div>` : `<div class="meta">Noch keine Daten</div>`}
@@ -917,6 +912,7 @@ function renderGeraet(){
   const delta = l && first && es.length>1 ? l.weight - first.weight : 0;
   const isPR = l && es.length>1 && l.weight===max && l.weight > Math.max(...es.slice(0,-1).map(e=>e.weight));
   const startW = l ? l.weight : 20;
+  const done = doneToday(g);
   const step = state.data.settings.step;
   return `
     <div class="topbar">
@@ -946,8 +942,8 @@ function renderGeraet(){
             <span class="unit">kg</span>
             <button data-a="dstep" data-d="1" aria-label="mehr">+</button>
           </div>
-          <button class="btn-log" data-a="dlog">Speichern</button>
         </div>
+        <button class="cta" data-a="dlog" style="margin:14px 0 0; padding:17px; font-size:19px; animation:none;">${done ? '✓ Nochmal absolviert' : '✓ Gerät absolviert'}</button>
         <div style="display:flex; justify-content:space-between; align-items:center; margin-top:10px; font-size:12px; color:var(--text-faint);">
           <span>Schrittweite ${fmtKg(step)} kg</span>
           <span><a data-a="plates" style="color:var(--cyan); cursor:pointer; font-weight:600;">Scheiben-Rechner</a></span>
@@ -1003,7 +999,7 @@ function renderAwards(){
           <div class="ring">${ringSvg(L.pct,84,8)}<div class="lv"><b>${L.lv}</b><span>LEVEL</span></div></div>
           <div style="flex:1;"><h2>${L.rank}</h2><div class="sub tabular">${L.xp} XP · nächstes Level bei ${L.hi}</div><div class="xpbar"><i style="width:${Math.round(L.pct*100)}%"></i></div></div>
         </div>
-        <div style="margin-top:14px; font-size:12px; opacity:.85; position:relative; z-index:1;">XP: Eintrag +10 · Rekord +15 · Training +25</div>
+        <div style="margin-top:14px; font-size:12px; opacity:.85; position:relative; z-index:1;">XP: Eintrag +10 · Rekord +15 · Trainingstag +25</div>
       </div>
 
       <div class="streakrow">
@@ -1030,69 +1026,12 @@ function renderAwards(){
     </main>`;
 }
 
-/* ---------- Training (Live-Session) ---------- */
-function startSession(catId=null, opts={}){
-  if(!state.session){
-    state.session = { id:uid(), start:Date.now(), date:todayStr(), catId: catId || (state.data.categories[0]||{}).id || null, logs:[], cur:{} };
-  } else if(catId){ state.session.catId = catId; }
-  saveSession();
-  go('session');
-  if(!opts.silent) haptic(18);
-}
-function sessionElapsed(){ return state.session ? (Date.now()-state.session.start)/1000 : 0; }
-
-function renderSession(){
-  const S = state.session;
-  if(!S){ state.view.name='today'; return renderToday(); }
-  const cats = state.data.categories;
-  let cat = findCat(S.catId) || cats[0];
-  const step = state.data.settings.step;
-  const logsFor = id => S.logs.filter(l=>l.gerId===id);
-  const prs = S.logs.filter(l=>l.pr).length;
-  return `
-    <div class="sess-head">
-      <button class="iconbtn" data-a="sclose" aria-label="Zur Übersicht">${iconBack()}</button>
-      <div class="timer"><b id="sessClock">${fmtClock(sessionElapsed())}</b><span>${S.logs.length} ${S.logs.length===1?'Satz':'Sätze'}${prs?` · ${prs} 🏆`:''}</span></div>
-      <button class="btn-end" data-a="sfinish">Beenden</button>
-    </div>
-    <div class="catchips" style="--grad:">
-      ${cats.map(c=>`<button class="catchip${cat&&c.id===cat.id?' act':''}" style="--grad:${gradOf(c.color)}" data-a="scat" data-cat="${c.id}">${emojiOf(c)} ${escapeHtml(c.name)}</button>`).join('')}
-    </div>
-    <main style="padding-top:12px;">
-      <div style="display:flex; justify-content:space-between; align-items:center; margin:0 2px 12px;">
-        <div style="font-size:13px; color:var(--text-dim);">Gewicht einstellen, dann <b style="color:var(--volt)">✓</b> tippen</div>
-        <button class="steppill" data-a="sstep">± ${fmtKg(step)} kg</button>
-      </div>
-      ${!cat || cat.geraete.length===0 ? `<div class="empty"><div class="display">Keine Geräte</div><p>Lege in dieser Gruppe zuerst ein Gerät an.</p></div>` :
-        cat.geraete.map(g=>{
-          const l = latestEntry(g);
-          const mine = logsFor(g.id);
-          const cur = S.cur[g.id] ?? (mine.length ? mine[mine.length-1].weight : (l ? l.weight : 20));
-          return `<div class="sdev${mine.length?' done':''}" style="--grad:${gradOf(cat.color)}">
-            <div class="sdev-head">
-              <div class="nm" data-a="ger" data-cat="${cat.id}" data-ger="${g.id}" data-from="session"><h3>${escapeHtml(g.name)}</h3><span>${l?`Zuletzt ${fmtKg(l.weight)} kg`:'Noch keine Daten'}${(g.settings||[]).length?' · '+g.settings.map(s=>escapeHtml(s.k)+' '+escapeHtml(s.v)).join(' · '):''}</span></div>
-              ${mine.length?`<span class="setsbadge">✓ ${mine.length}×</span>`:''}
-            </div>
-            <div class="quicklog">
-              <div class="stepper">
-                <button data-a="sw" data-ger="${g.id}" data-d="-1">−</button>
-                <input type="number" inputmode="decimal" step="0.5" id="w_${g.id}" data-wger="${g.id}" value="${cur}">
-                <span class="unit">kg</span>
-                <button data-a="sw" data-ger="${g.id}" data-d="1">+</button>
-              </div>
-              <button class="btn-log" data-a="slog" data-ger="${g.id}" aria-label="Satz speichern">✓</button>
-            </div>
-          </div>`;
-        }).join('')}
-    </main>`;
-}
-
-function curWeight(gerId){
-  const el = document.getElementById('w_'+gerId) || document.getElementById('dWeight');
+/* ---------- Eintrag speichern ---------- */
+function curWeight(inputId){
+  const el = document.getElementById(inputId);
   const v = el ? parseFloat(String(el.value).replace(',','.')) : NaN;
   return isNaN(v) ? null : v;
 }
-
 function addEntryWithPR(cat, g, weight, note=''){
   const es = g.entries;
   const prevMax = es.length ? Math.max(...es.map(e=>e.weight)) : null;
@@ -1101,97 +1040,11 @@ function addEntryWithPR(cat, g, weight, note=''){
   saveData();
   return pr;
 }
+function doneToday(g){ const t = todayStr(); return g.entries.some(e=>e.day===t); }
 function celebratePR(g){
   toast('🏆 NEUER REKORD! '+g.name, false);
   confetti(150); fanfare(); haptic([30,40,60]);
 }
-
-function sessionLog(gerId){
-  const S = state.session; if(!S) return;
-  const cat = findCat(S.catId); const g = findGer(cat, gerId); if(!g) return;
-  const w = curWeight(gerId); if(w===null || w<=0){ toast('Bitte ein Gewicht eingeben', true); return; }
-  const before = levelInfo().lv;
-  const pr = addEntryWithPR(cat, g, w);
-  S.logs.push({ gerId, catId:cat.id, weight:w, pr, ts:Date.now() });
-  S.cur[gerId] = w;
-  saveSession();
-  haptic(25);
-  if(pr) celebratePR(g); else { beep(660,0.1); toast('✓ '+g.name+' · '+fmtKg(w)+' kg', true); }
-  if(levelInfo().lv>before){ setTimeout(()=>{ toast('⬆ LEVEL '+levelInfo().lv+'!'); confetti(120); fanfare(); }, pr?1400:600); }
-  startRest(state.data.settings.rest);
-  render(false);
-}
-
-function finishSession(){
-  const S = state.session; if(!S) return;
-  if(S.logs.length===0){
-    if(confirm('Noch nichts geloggt. Training verwerfen?')){ state.session=null; saveSession(); stopRest(); go('today'); }
-    return;
-  }
-  const dur = Math.round(sessionElapsed());
-  const prs = S.logs.filter(l=>l.pr).length;
-  const gained = S.logs.length*10 + prs*15 + 25;
-  const xpNow = xpTotal() + 25;
-  state.data.sessions.push({ id:S.id, date:S.date, start:S.start, dur, count:S.logs.length, prs });
-  saveData();
-  const after = levelInfo();
-  const beforeLv = levelFromXp(xpNow - gained);
-  state.summary = { dur, count:S.logs.length, prs, gained, lv:after.lv, rank:after.rank, levelUp: after.lv>beforeLv, devices:new Set(S.logs.map(l=>l.gerId)).size };
-  state.session = null; saveSession(); stopRest();
-  go('summary');
-  confetti(180); fanfare(); haptic([40,60,40,60,90]);
-}
-
-function renderSummary(){
-  const s = state.summary; if(!s){ state.view.name='today'; return renderToday(); }
-  const si = streakInfo();
-  const msg = s.prs ? 'Rekord-Training!' : s.count>=10 ? 'Starke Einheit!' : 'Training im Kasten!';
-  return `<div class="summary">
-    <div class="trophy">${s.prs?'🏆':'💪'}</div>
-    <h1>${msg}</h1>
-    <div style="color:var(--text-dim); font-size:14px;">${s.levelUp?`⬆ Level ${s.lv} erreicht – ${s.rank}!`:`+${s.gained} XP gesammelt`}</div>
-    <div class="sgrid">
-      <div class="chip-stat"><div class="big tabular">${fmtClock(s.dur)}</div><div class="lbl">Dauer</div></div>
-      <div class="chip-stat"><div class="big">${s.count}</div><div class="lbl">Sätze</div></div>
-      <div class="chip-stat"><div class="big">${s.devices}</div><div class="lbl">Geräte</div></div>
-      <div class="chip-stat"><div class="big">${s.prs}</div><div class="lbl">Neue Rekorde</div></div>
-    </div>
-    <div style="font-size:14px; color:var(--text-dim); margin-bottom:22px;">Diese Woche: <b style="color:var(--text)">${si.thisCount}/${si.goal}</b> Trainings ${si.thisCount>=si.goal?'· Ziel erreicht 🎯':''}</div>
-    <button class="cta" data-a="sdone" style="animation:none;">Fertig</button>
-  </div>`;
-}
-
-/* ---------- Pausen-Timer ---------- */
-const rest = { end:0, total:0, tick:null, done:false };
-function startRest(sec){
-  if(!sec || sec<=0){ stopRest(); return; }
-  rest.total = sec; rest.end = Date.now()+sec*1000; rest.done = false;
-  clearInterval(rest.tick); rest.tick = setInterval(tickRest, 250);
-  tickRest();
-}
-function stopRest(){ clearInterval(rest.tick); rest.tick=null; rest.end=0; document.getElementById('restPill').className=''; }
-function tickRest(){
-  const pill = document.getElementById('restPill');
-  const left = Math.max(0,(rest.end-Date.now())/1000);
-  const pct = rest.total ? left/rest.total : 0;
-  if(left<=0 && !rest.done){
-    rest.done = true;
-    beep(880,0.15,0); beep(880,0.15,0.22); beep(1175,0.3,0.44); haptic([200,100,200]);
-    pill.className = 'show done';
-    pill.innerHTML = `<div class="rt"><strong>Pause vorbei! 💥</strong>Nächster Satz wartet</div><button data-a="rstop">OK</button>`;
-    setTimeout(()=>{ if(rest.done) stopRest(); }, 5000);
-    return;
-  }
-  if(rest.done) return;
-  pill.className = 'show';
-  pill.innerHTML = `<div class="rr">${ringSvg(pct,46,5,'rgba(255,255,255,.14)','#C6FF3D')}<b class="tabular">${Math.ceil(left)}</b></div>
-    <div class="rt"><strong>Pause</strong>${fmtClock(left)} übrig</div>
-    <button data-a="radd">+15s</button><button data-a="rstop" aria-label="Stopp">✕</button>`;
-}
-setInterval(()=>{
-  const c = document.getElementById('sessClock'); if(c && state.session) c.textContent = fmtClock(sessionElapsed());
-  const c2 = document.getElementById('ctaClock'); if(c2 && state.session) c2.textContent = fmtClock(sessionElapsed());
-}, 1000);
 
 /* ---------- Werkzeuge ---------- */
 const PLATES = [ [25,'#E5484D',34], [20,'#3B82F6',32], [15,'#F5C542',29], [10,'#34C77B',26], [5,'#E8EAF0',22], [2.5,'#9AA0B5',18], [1.25,'#6C7390',15] ];
@@ -1219,7 +1072,6 @@ function openToolsSheet(tab='plates', prefill){
     <div class="seg" id="toolSeg">
       <button data-t="plates" class="${tab==='plates'?'act':''}">Scheiben</button>
       <button data-t="orm" class="${tab==='orm'?'act':''}">1RM</button>
-      <button data-t="timer" class="${tab==='timer'?'act':''}">Timer</button>
     </div>
     <div id="toolBody"></div>
     <div class="btn-row" style="margin-top:14px;"><button class="btn btn-ghost" id="closeBtn">Schließen</button></div>
@@ -1259,10 +1111,6 @@ function openToolsSheet(tab='plates', prefill){
         <div class="card" style="padding:6px 16px;">${[95,90,85,80,75,70,60].map(p=>`<div class="res-line"><span>${p}%</span><b>${fmtKg(Math.round(orm*p)/100)} kg</b></div>`).join('')}</div>`;
     };
     ['oW','oR'].forEach(id=>document.getElementById(id).addEventListener('input',upd)); upd();
-  } else {
-    body.innerHTML = `<div class="info-box" style="margin-top:0">Pausen-Timer starten – er läuft unten weiter, auch wenn du die Seite wechselst.</div>
-      <div class="opts" style="margin-top:14px;">${[30,45,60,90,120,180].map(s=>`<button class="opt" data-s="${s}">${s>=60?(s/60)+' min':s+' s'}</button>`).join('')}</div>`;
-    body.querySelectorAll('.opt').forEach(o=>o.onclick=()=>{ startRest(+o.dataset.s); closeSheet(); });
   }
 }
 function curToolWeight(){
@@ -1275,15 +1123,13 @@ function openMenuSheet(){
   const s = state.data.settings;
   openSheet(`
     <h2>Mehr</h2>
-    <div class="menu-item" id="toolsItem"><div class="menu-icon">🧰</div><div><div class="mi-title">Werkzeuge</div><div class="mi-sub">Scheiben-Rechner, 1RM, Pausen-Timer</div></div></div>
+    <div class="menu-item" id="toolsItem"><div class="menu-icon">🧰</div><div><div class="mi-title">Werkzeuge</div><div class="mi-sub">Scheiben-Rechner und 1RM-Rechner</div></div></div>
     <div class="menu-item" id="pdfItem"><div class="menu-icon">${iconPdf()}</div><div><div class="mi-title">Als PDF exportieren</div><div class="mi-sub">Übersicht mit Fotos, direkt in OneDrive sichern</div></div></div>
     <div class="menu-item" id="exportItem"><div class="menu-icon">${iconDownload()}</div><div><div class="mi-title">Daten exportieren</div><div class="mi-sub">Backup-Datei erzeugen (OneDrive)</div></div></div>
     <div class="menu-item" id="importItem"><div class="menu-icon">${iconUpload()}</div><div><div class="mi-title">Daten importieren</div><div class="mi-sub">Backup-Datei laden</div></div></div>
 
     <div class="section-label" style="margin-top:20px;">Wochenziel</div>
     <div class="opts" id="goalOpts">${[1,2,3,4,5,6].map(n=>`<button class="opt${s.weeklyGoal===n?' act':''}" data-n="${n}">${n}×</button>`).join('')}</div>
-    <div class="section-label">Pausenzeit</div>
-    <div class="opts" id="restOpts">${[0,45,60,90,120,180].map(n=>`<button class="opt${s.rest===n?' act':''}" data-n="${n}">${n===0?'Aus':n>=60?(n/60)+' min':n+' s'}</button>`).join('')}</div>
     <div class="section-label">Schrittweite</div>
     <div class="opts" id="stepOpts">${[1,2.5,5].map(n=>`<button class="opt${s.step===n?' act':''}" data-n="${n}">${fmtKg(n)} kg</button>`).join('')}</div>
     <div class="section-label">Ton & Vibration</div>
@@ -1300,7 +1146,7 @@ function openMenuSheet(){
       haptic(8); if(state.view.name==='today') render(false);
     });
   };
-  bind('goalOpts','weeklyGoal',Number); bind('restOpts','rest',Number); bind('stepOpts','step',Number); bind('soundOpts','sound',v=>v==='1');
+  bind('goalOpts','weeklyGoal',Number); bind('stepOpts','step',Number); bind('soundOpts','sound',v=>v==='1');
   document.getElementById('closeMenuBtn').onclick = closeSheet;
   document.getElementById('toolsItem').onclick = ()=> openToolsSheet('plates');
   document.getElementById('exportItem').onclick = doExport;
@@ -1764,21 +1610,18 @@ document.addEventListener('click', (e)=>{
   if(e.target.id==='scrim'){ closeSheet(); return; }
   const el = e.target.closest('[data-a]'); if(!el) return;
   const a = el.dataset.a;
-  const S = state.session;
   switch(a){
     case 'nav': haptic(8); if(el.dataset.v==='cats' && state.view.name==='cats') state.search=''; go(el.dataset.v); break;
-    case 'start': startSession(); break;
     case 'menu': openMenuSheet(); break;
     case 'back':
       if(state.view.name==='ger'){
-        if(state.origin==='session') startSession(null,{silent:true});
-        else if(state.origin==='today' || state.origin==='awards' || state.origin==='cats') go(state.origin);
+        if(state.origin==='today' || state.origin==='awards' || state.origin==='cats') go(state.origin);
         else go('cat', state.view.catId);
       } else go('cats');
       break;
     case 'cat': haptic(8); go('cat', el.dataset.cat); break;
     case 'ger':
-      state.origin = el.dataset.from || (state.view.name==='cat' ? 'cat' : state.view.name);
+      state.origin = state.view.name;
       haptic(8); go('ger', el.dataset.cat, el.dataset.ger); break;
     case 'addcat': openAddCategorySheet(); break;
     case 'editcat': openEditCategorySheet(findCat(state.view.catId)); break;
@@ -1794,7 +1637,7 @@ document.addEventListener('click', (e)=>{
     case 'dstep': stepWeight('dWeight', +el.dataset.d); break;
     case 'dlog': {
       const c = findCat(state.view.catId); const g = findGer(c, state.view.gerId);
-      const w = curWeight(g.id); if(w===null || w<=0){ toast('Bitte ein Gewicht eingeben', true); break; }
+      const w = curWeight('dWeight'); if(w===null || w<=0){ toast('Bitte ein Gewicht eingeben', true); break; }
       const before = levelInfo().lv;
       const pr = addEntryWithPR(c, g, w);
       haptic(25); render(false);
@@ -1802,28 +1645,15 @@ document.addEventListener('click', (e)=>{
       if(levelInfo().lv>before) setTimeout(()=>{ toast('⬆ LEVEL '+levelInfo().lv+'!'); confetti(120); fanfare(); }, pr?1400:600);
       break;
     }
-    case 'plates': { const w = curWeight(state.view.gerId); openToolsSheet('plates', w||60); break; }
-    // Session
-    case 'sclose': go('today'); break;
-    case 'sfinish': finishSession(); break;
-    case 'sdone': state.summary = null; go('today'); break;
-    case 'scat': if(S){ S.catId = el.dataset.cat; saveSession(); haptic(8); render(false); } break;
-    case 'sstep': {
-      const opts = [1,2.5,5]; const cur = state.data.settings.step;
-      state.data.settings.step = opts[(opts.indexOf(cur)+1)%opts.length]; saveData(); haptic(8); render(false); break;
-    }
-    case 'sw': { const v = stepWeight('w_'+el.dataset.ger, +el.dataset.d); if(S && v!==null){ S.cur[el.dataset.ger] = v; saveSession(); } break; }
-    case 'slog': sessionLog(el.dataset.ger); break;
+    case 'plates': { const w = curWeight('dWeight'); openToolsSheet('plates', w||60); break; }
     case 'surprise': {
       const cats = state.data.categories.filter(c=>c.geraete.length);
       if(!cats.length){ toast('Lege zuerst Geräte an', true); break; }
       const c = cats[Math.floor(Math.random()*cats.length)];
       haptic([20,30,20]); toast('🎲 '+c.name+' ist dran!', true);
-      setTimeout(()=> startSession(c.id), 500);
+      setTimeout(()=> go('cat', c.id), 600);
       break;
     }
-    case 'rstop': stopRest(); break;
-    case 'radd': rest.end += 15000; rest.total += 15; rest.done=false; break;
   }
 });
 
@@ -1832,18 +1662,14 @@ document.addEventListener('input', (e)=>{
   if(t.id==='searchInput'){
     state.search = t.value;
     document.getElementById('catsBody').innerHTML = state.search.trim() ? renderSearchResults(state.search) : renderCatTiles();
-  } else if(t.dataset && t.dataset.wger && state.session){
-    const v = parseFloat(String(t.value).replace(',','.'));
-    if(!isNaN(v)){ state.session.cur[t.dataset.wger] = v; saveSession(); }
   }
 });
 
-window.addEventListener('visibilitychange', ()=>{ if(!document.hidden && rest.end) tickRest(); });
 
 /* ---------- Start ---------- */
 mergePlanImport();
 mergePlanImportV2();
-if(state.session && (Date.now()-state.session.start) > 8*3600*1000){ state.session = null; saveSession(); } // vergessene Session nach 8h verwerfen
+try{ localStorage.removeItem(SESSION_KEY); }catch(e){}
 render();
 
 </script>
