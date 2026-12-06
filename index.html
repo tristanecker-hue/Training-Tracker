@@ -258,6 +258,18 @@
   .badge.on{ border-color:rgba(198,255,61,.4); background:linear-gradient(180deg,rgba(198,255,61,.10),var(--surface)); }
   .badge .pbar{ height:4px; border-radius:4px; background:var(--surface-2); margin-top:7px; overflow:hidden; }
   .badge .pbar i{ display:block; height:100%; background:var(--violet); }
+  .whead, .wrow{ display:flex; align-items:center; gap:6px; padding:6px 0; }
+  .whead{ font-size:10.5px; color:var(--text-faint); font-weight:700; }
+  .wl{ width:72px; flex:none; font-size:12px; color:var(--text-dim); font-weight:600; }
+  .wrow.cur .wl{ color:var(--text); }
+  .wdots{ flex:1; min-width:0; display:flex; justify-content:space-between; }
+  .whead .wdots span{ width:26px; text-align:center; }
+  .wdots i{ width:26px; height:26px; border-radius:50%; background:var(--surface-2); display:flex; align-items:center; justify-content:center; font-style:normal; font-size:13px; font-weight:800; color:#10140A; }
+  .wdots i.on{ background:var(--volt); }
+  .wdots i.tod{ box-shadow:0 0 0 2px var(--text); }
+  .wdots i.fut{ opacity:.3; }
+  .wn{ width:48px; flex:none; white-space:nowrap; text-align:right; font-family:'Outfit',system-ui,sans-serif; font-weight:700; font-size:14px; color:var(--text-dim); }
+  .wn.ok{ color:var(--volt); }
   .heat{ display:grid; grid-template-columns:repeat(13,1fr); grid-auto-flow:column; grid-template-rows:repeat(7,1fr); gap:4px; }
   .heat i{ aspect-ratio:1; border-radius:5px; background:var(--surface-2); }
   .heat i.on{ background:var(--volt); box-shadow:0 0 10px rgba(198,255,61,.45); }
@@ -357,7 +369,7 @@
 <input type="file" id="importInput" accept="application/json">
 
 <script>
-const APP_VERSION = '2.3.0'; // bei jedem Update erhöhen
+const APP_VERSION = '2.4.0'; // bei jedem Update erhöhen
 /* ---------- Daten ---------- */
 const STORAGE_KEY = 'trainingsTrackerData_v1';
 const SESSION_KEY = 'trainingsTrackerSession_v2';
@@ -984,12 +996,21 @@ function renderAwards(){
   const L = levelInfo(), si = streakInfo(), st = stats(), badges = badgeDefs();
   const got = badges.filter(b=>b.done).length;
   const today = todayStr();
-  const startWk = addDays(weekKey(today), -12*7);
-  const cells = [];
-  for(let w=0; w<13; w++) for(let d=0; d<7; d++){
-    const ds = addDays(startWk, w*7+d);
-    cells.push(`<i class="${si.days.has(ds)?'on':''}${ds>today?' fut':''}" title="${ds}"></i>`);
+  const thisWk = weekKey(today);
+  const rowsHtml = [];
+  for(let w=7; w>=0; w--){
+    const wk = addDays(thisWk, -w*7);
+    let n = 0, dots = '';
+    for(let d=0; d<7; d++){
+      const ds = addDays(wk,d); const on = si.days.has(ds); if(on) n++;
+      dots += `<i class="${on?'on':''}${ds===today?' tod':''}${ds>today?' fut':''}">${on?'✓':''}</i>`;
+    }
+    const [,mm,dd] = wk.split('-');
+    const label = w===0 ? 'Aktuell' : w===1 ? 'Vorwoche' : `ab ${dd}.${mm}.`;
+    const ok = n>=si.goal;
+    rowsHtml.push(`<div class="wrow${w===0?' cur':''}"><div class="wl">${label}</div><div class="wdots">${dots}</div><div class="wn${ok?' ok':''}">${ok?'🎯':''} ${n}/${si.goal}</div></div>`);
   }
+  const cells = `<div class="whead"><div class="wl"></div><div class="wdots">${['Mo','Di','Mi','Do','Fr','Sa','So'].map(x=>`<span>${x}</span>`).join('')}</div><div class="wn"></div></div>` + rowsHtml.join('');
   const top = allGeraete().map(({cat,g})=>({cat,g,n:g.entries.length})).filter(x=>x.n>0).sort((a,b)=>b.n-a.n).slice(0,5);
   const topMax = top.length ? top[0].n : 1;
   return `
@@ -1009,8 +1030,8 @@ function renderAwards(){
         <div class="chip-stat"><div class="big">📅 ${st.days}</div><div class="lbl">Tage</div></div>
       </div>
 
-      <div class="section-label">Aktivität <small>letzte 13 Wochen</small></div>
-      <div class="card"><div class="heat">${cells.join('')}</div></div>
+      <div class="section-label">Meine Wochen <small>Ziel: ${si.goal}× pro Woche</small></div>
+      <div class="card" style="padding:14px 14px 8px;">${cells}<div style="font-size:11.5px; color:var(--text-faint); padding:8px 2px 4px;">Grüner Haken = an dem Tag ein Gerät absolviert. 🎯 = Wochenziel erreicht.</div></div>
 
       <div class="section-label">Abzeichen <small>${got}/${badges.length}</small></div>
       <div class="badges">
