@@ -357,7 +357,7 @@
 <input type="file" id="importInput" accept="application/json">
 
 <script>
-const APP_VERSION = '2.2.0'; // bei jedem Update erhöhen
+const APP_VERSION = '2.3.0'; // bei jedem Update erhöhen
 /* ---------- Daten ---------- */
 const STORAGE_KEY = 'trainingsTrackerData_v1';
 const SESSION_KEY = 'trainingsTrackerSession_v2';
@@ -990,7 +990,8 @@ function renderAwards(){
     const ds = addDays(startWk, w*7+d);
     cells.push(`<i class="${si.days.has(ds)?'on':''}${ds>today?' fut':''}" title="${ds}"></i>`);
   }
-  const top = allGeraete().map(({cat,g})=>({cat,g,max:Math.max(0,...g.entries.map(e=>e.weight))})).filter(x=>x.max>0).sort((a,b)=>b.max-a.max).slice(0,5);
+  const top = allGeraete().map(({cat,g})=>({cat,g,n:g.entries.length})).filter(x=>x.n>0).sort((a,b)=>b.n-a.n).slice(0,5);
+  const topMax = top.length ? top[0].n : 1;
   return `
     <div class="topbar"><div class="titleblock"><div class="eyebrow">${got} von ${badges.length} freigeschaltet</div><h1>Erfolge</h1></div></div>
     <main>
@@ -1016,12 +1017,13 @@ function renderAwards(){
         ${badges.map(b=>`<div class="badge ${b.done?'on':'off'}"><div class="ic">${b.ic}</div><b>${b.name}</b><small>${b.desc}</small>${b.done?'':`<div class="pbar"><i style="width:${Math.min(100,Math.round(b.val/b.target*100))}%"></i></div>`}</div>`).join('')}
       </div>
 
-      ${top.length ? `<div class="section-label">Hall of Fame <small>schwerste Geräte</small></div>
+      ${top.length ? `<div class="section-label">Meine Lieblingsgeräte <small>am häufigsten absolviert</small></div>
       <div class="card" style="padding:8px 16px;">
         ${top.map((r,i)=>`<div class="recent" data-a="ger" data-cat="${r.cat.id}" data-ger="${r.g.id}" style="--grad:${gradOf(r.cat.color)}">
-          <div class="em">${['🥇','🥈','🥉','④','⑤'][i]}</div>
-          <div class="nm"><b>${escapeHtml(r.g.name)}</b><span>${escapeHtml(r.cat.name)}</span></div>
-          <div class="w tabular">${fmtKg(r.max)}<span style="font-size:12px;color:var(--text-dim)"> kg</span></div></div>`).join('')}
+          <div class="em">${emojiOf(r.cat)}</div>
+          <div class="nm"><b>${escapeHtml(r.g.name)}</b><span>${escapeHtml(r.cat.name)}</span>
+            <div style="height:5px; border-radius:5px; background:var(--surface-2); margin-top:7px; overflow:hidden;"><i style="display:block; height:100%; width:${Math.round(r.n/topMax*100)}%; background:${gradOf(r.cat.color)}; border-radius:5px;"></i></div></div>
+          <div class="w tabular">${r.n}<span style="font-size:12px;color:var(--text-dim)">×</span></div></div>`).join('')}
       </div>` : ''}
     </main>`;
 }
