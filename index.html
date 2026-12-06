@@ -369,7 +369,7 @@
 <input type="file" id="importInput" accept="application/json">
 
 <script>
-const APP_VERSION = '2.4.0'; // bei jedem Update erhöhen
+const APP_VERSION = '2.5.0'; // bei jedem Update erhöhen
 /* ---------- Daten ---------- */
 const STORAGE_KEY = 'trainingsTrackerData_v1';
 const SESSION_KEY = 'trainingsTrackerSession_v2';
@@ -960,6 +960,7 @@ function renderGeraet(){
           <span>Schrittweite ${fmtKg(step)} kg</span>
           <span><a data-a="plates" style="color:var(--cyan); cursor:pointer; font-weight:600;">Scheiben-Rechner</a></span>
         </div>
+        <button class="add-chip" data-a="backfill" style="margin-top:12px; width:100%; justify-content:center;">📅 Bei allen bisherigen Trainingstagen nachtragen</button>
       </div>
 
       ${es.length ? `<div class="card" style="padding:14px 10px 6px;">${lineChart(es, GRADS[cat.color]?GRAD_SWATCH[cat.color]:'#C6FF3D')}</div>` : ''}
@@ -1672,6 +1673,17 @@ document.addEventListener('click', (e)=>{
       haptic(25); render(false);
       if(pr) celebratePR(g); else { beep(660,0.1); toast('✓ Gespeichert · '+fmtKg(w)+' kg', true); }
       if(levelInfo().lv>before) setTimeout(()=>{ toast('⬆ LEVEL '+levelInfo().lv+'!'); confetti(120); fanfare(); }, pr?1400:600);
+      break;
+    }
+    case 'backfill': {
+      const c = findCat(state.view.catId); const g = findGer(c, state.view.gerId);
+      const w = curWeight('dWeight'); if(w===null || w<0){ toast('Bitte ein Gewicht eingeben', true); break; }
+      const have = new Set(g.entries.map(en=>en.day).filter(Boolean));
+      const days = [...activityDays()].filter(d=>d<=todayStr() && !have.has(d)).sort();
+      if(!days.length){ toast('Alle Trainingstage sind schon eingetragen', true); break; }
+      if(!confirm(`${days.length} Trainingstage nachtragen mit je ${fmtKg(w)} kg für ${g.name}?`)) break;
+      days.forEach(d=> g.entries.push({ id: uid(), date: d.slice(0,7), day: d, weight: w, note: 'nachgetragen' }));
+      saveData(); haptic(25); render(false); toast('✓ '+days.length+' Tage nachgetragen', true);
       break;
     }
     case 'plates': { const w = curWeight('dWeight'); openToolsSheet('plates', w||60); break; }
